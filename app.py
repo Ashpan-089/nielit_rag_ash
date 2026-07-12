@@ -35,22 +35,6 @@ def get_static_pipeline():
     return StaticIngestionPipeline()
 
 
-def render_sources(sources):
-    if not sources:
-        st.caption("No sources returned.")
-        return
-
-    st.divider()
-    st.caption("Sources")
-
-    for source in sources:
-        st.write(
-            f"**{source['document']}** "
-            f"(Page {source['page']}) "
-            f"- Score: {source['score']}"
-        )
-
-
 def play_answer_audio(answer_text):
     try:
         tts_service = TextToSpeechService()
@@ -74,6 +58,48 @@ def play_answer_audio(answer_text):
 
 
 def main():
+    if "access_mode" not in st.session_state:
+        st.session_state.access_mode = None
+    if "admin_email" not in st.session_state:
+        st.session_state.admin_email = ""
+
+    if st.session_state.access_mode is None:
+        st.title("NIELIT AI Assistant")
+        st.write("Choose how you want to continue.")
+
+        selected_role = st.radio(
+            "I am a",
+            options=["User", "Admin"],
+            horizontal=True,
+            key="role_selection",
+        )
+
+        if selected_role == "Admin":
+            email = st.text_input(
+                "Admin email",
+                value=st.session_state.admin_email,
+                placeholder="Enter your email",
+            )
+        else:
+            email = ""
+
+        if st.button("Continue", use_container_width=True):
+            if selected_role == "Admin" and not email.strip():
+                st.warning("Please enter your email to continue as admin.")
+            else:
+                st.session_state.access_mode = selected_role.lower()
+                st.session_state.admin_email = email.strip()
+                st.rerun()
+
+        st.stop()
+
+    is_admin = st.session_state.access_mode == "admin"
+    is_authorized_admin = (
+        is_admin
+        and st.session_state.admin_email.strip().lower()
+        == "ashpanbijrounta4938@gmail.com"
+    )
+
     st.title("NIELIT AI Assistant")
 
     controller = None
@@ -89,66 +115,72 @@ def main():
         backend_error = exc
 
     with st.sidebar:
-        st.header("Admin Tools")
+        if is_admin:
+            st.header("Admin Tools")
 
-        if backend_error:
-            st.error(f"Backend unavailable: {backend_error}")
-            st.caption(
-                "Install the missing dependencies and confirm your "
-                "vector store / model configuration."
-            )
-        else:
-            st.success("Backend ready")
-
-        uploaded_pdf = st.file_uploader(
-            "Upload a PDF for instant indexing",
-            type=["pdf"],
-            disabled=upload_pipeline is None,
-        )
-
-        if st.button(
-            "Index Uploaded PDF",
-            use_container_width=True,
-            disabled=upload_pipeline is None,
-        ):
-            if uploaded_pdf is None:
-                st.warning("Choose a PDF before indexing.")
+            if not is_authorized_admin:
+                st.warning(
+                    "Access denied. Only the authorized admin can upload and index documents."
+                )
             else:
-                with st.spinner("Saving and indexing PDF..."):
-                    saved_file = save_uploaded_file(uploaded_pdf)
-                    processed_document = upload_pipeline.ingest_file(
-                        str(saved_file)
+                if backend_error:
+                    st.error(f"Backend unavailable: {backend_error}")
+                    st.caption(
+                        "Install the missing dependencies and confirm your "
+                        "vector store / model configuration."
                     )
-                    move_to_processed(saved_file)
+                else:
+                    st.success("Backend ready")
 
-                st.success(
-                    f"Indexed {processed_document.name} "
-                    f"with {len(processed_document.chunks)} chunks."
+                uploaded_pdf = st.file_uploader(
+                    "Upload a PDF for instant indexing",
+                    type=["pdf"],
+                    disabled=upload_pipeline is None,
                 )
 
-        if st.button(
-            "Build Static Knowledge Base",
-            use_container_width=True,
-            disabled=static_pipeline is None,
-        ):
-            with st.spinner("Indexing static knowledge base..."):
-                processed_documents = static_pipeline.ingest_directory()
+                if st.button(
+                    "Index Uploaded PDF",
+                    use_container_width=True,
+                    disabled=upload_pipeline is None,
+                ):
+                    if uploaded_pdf is None:
+                        st.warning("Choose a PDF before indexing.")
+                    else:
+                        with st.spinner("Saving and indexing PDF..."):
+                            saved_file = save_uploaded_file(uploaded_pdf)
+                            processed_document = upload_pipeline.ingest_file(
+                                str(saved_file)
+                            )
+                            move_to_processed(saved_file)
 
-            if processed_documents:
-                st.success(
-                    f"Indexed {len(processed_documents)} static document(s)."
-                )
-            else:
-                st.info("No supported static documents were found to index.")
+                        st.success(
+                            f"Indexed {processed_document.name} "
+                            f"with {len(processed_document.chunks)} chunks."
+                        )
+
+                if st.button(
+                    "Build Static Knowledge Base",
+                    use_container_width=True,
+                    disabled=static_pipeline is None,
+                ):
+                    with st.spinner("Indexing static knowledge base..."):
+                        processed_documents = static_pipeline.ingest_directory()
+
+                    if processed_documents:
+                        st.success(
+                            f"Indexed {len(processed_documents)} static document(s)."
+                        )
+                    else:
+                        st.info("No supported static documents were found to index.")
+        else:
+            st.header("User View")
+            st.info("You are using the regular user experience.")
 
     chat_messages = MemoryManager.get_chat_messages()
 
     for message in chat_messages:
         with st.chat_message(message["role"]):
             st.write(message["content"])
-
-            if message["role"] == "assistant":
-                render_sources(message.get("sources"))
 
     if backend_error:
         st.info(
@@ -175,7 +207,6 @@ def main():
 
     with st.chat_message("assistant"):
         answer = st.write_stream(response["stream"])
-        render_sources(response["sources"])
 
         if answer:
             play_answer_audio(answer)
@@ -184,7 +215,8 @@ def main():
         content=answer,
         sources=response["sources"],
     )
-
+  
 
 if __name__ == "__main__":
     main()
+  #ashpanbijrounta4938@gmail.com 
